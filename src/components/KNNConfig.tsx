@@ -7,6 +7,7 @@ import { Play, Loader2 } from "lucide-react";
 import { KNNParams, Tweet } from "@/pages/Index";
 import { knnClassify } from "@/lib/knn";
 import { dictionaryClassify } from "@/lib/dictionaryClassify";
+import { naiveBayesClassify } from "@/lib/naiveBayes";
 import { useToast } from "@/hooks/use-toast";
 
 interface KNNConfigProps {
@@ -18,8 +19,8 @@ interface KNNConfigProps {
   setTrainingTweets: (tweets: Tweet[]) => void;
   isClassifying: boolean;
   setIsClassifying: (value: boolean) => void;
-  classificationMethod: "knn" | "dictionary";
-  setClassificationMethod: (method: "knn" | "dictionary") => void;
+  classificationMethod: "knn" | "dictionary" | "naiveBayes";
+  setClassificationMethod: (method: "knn" | "dictionary" | "naiveBayes") => void;
 }
 
 const KNNConfig = ({
@@ -35,10 +36,9 @@ const KNNConfig = ({
   setClassificationMethod
 }: KNNConfigProps) => {
   const { toast } = useToast();
-
   const handleAutoLabel = async () => {
     const unlabeled = trainingTweets.filter(t => !t.label);
-    
+  
     if (unlabeled.length === 0) {
       toast({
         title: "No unlabeled data",
@@ -46,32 +46,47 @@ const KNNConfig = ({
       });
       return;
     }
-
+  
     setIsClassifying(true);
-    
-    setTimeout(() => {
-      const labeled = trainingTweets.map(tweet => {
-        if (!tweet.label) {
-          return {
-            ...tweet,
-            label: dictionaryClassify(tweet.cleaned || tweet.text)
-          };
-        }
-        return tweet;
+  
+    try {
+      const res = await fetch("http://127.0.0.1:8000/api/sentiment/auto-label/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tweets: trainingTweets })
       });
-      
-      setTrainingTweets(labeled);
-      setIsClassifying(false);
-      
+  
+      const data = await res.json();
+      setTrainingTweets(data.tweets);
+  
       toast({
         title: "Auto-labeling complete",
         description: `${unlabeled.length} tweets labeled automatically`,
       });
-    }, 500);
+  
+    } catch (err) {
+      toast({
+        title: "Error",
+        description: "API failed to auto-label tweets",
+        variant: "destructive",
+      });
+    }
+  
+    setIsClassifying(false);
   };
-
+  
+  // const handleAutoLabel = async () => {
+  //   const unlabeled = trainingTweets.filter(t => !t.label);
+    
+  //   if (unlabeled.length === 0) {
+  //     toast({
+  //       title: "No unlabeled data",
+  //       description: "All training data is already labeled",
+  //     });
+  //     return;
+  //   }
   const handleClassify = async () => {
-    if (classificationMethod === "knn" && trainingTweets.length === 0) {
+    if ((classificationMethod === "knn" || classificationMethod === "naiveBayes") && trainingTweets.length === 0) {
       toast({
         title: "No training data",
         description: "Please upload training data first",
@@ -79,7 +94,7 @@ const KNNConfig = ({
       });
       return;
     }
-
+  
     if (testTweets.length === 0) {
       toast({
         title: "No test data",
@@ -88,30 +103,115 @@ const KNNConfig = ({
       });
       return;
     }
-
+  
     setIsClassifying(true);
-    
-    setTimeout(() => {
-      const classified = testTweets.map(tweet => {
-        const predictedLabel = classificationMethod === "knn"
-          ? knnClassify(tweet.cleaned || tweet.text, trainingTweets, knnParams)
-          : dictionaryClassify(tweet.cleaned || tweet.text);
-        
-        return {
-          ...tweet,
-          predictedLabel
-        };
+  
+    try {
+      const res = await fetch("http://127.0.0.1:8000/api/sentiment/classify/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          training: trainingTweets,
+          test: testTweets,
+          method: classificationMethod,
+          params: {
+            k: knnParams.k,
+            distance: knnParams.distanceType,
+            vote: knnParams.voteType
+          }
+        })
       });
-      
-      setTestTweets(classified);
-      setIsClassifying(false);
-      
+  
+      const data = await res.json();
+      setTestTweets(data.classified);
+  
       toast({
         title: "Classification complete",
-        description: `${classified.length} tweets classified successfully`,
+        description: `${data.classified.length} tweets classified successfully`,
       });
-    }, 1000);
+  
+    } catch (err) {
+      toast({
+        title: "API Error",
+        description: "Failed to classify tweets",
+        variant: "destructive"
+      });
+    }
+  
+    setIsClassifying(false);
   };
+  
+  //   setIsClassifying(true);
+    
+  //   setTimeout(() => {
+  //     const labeled = trainingTweets.map(tweet => {
+  //       if (!tweet.label) {
+  //         return {
+  //           ...tweet,
+  //           label: dictionaryClassify(tweet.cleaned || tweet.text)
+  //         };
+  //       }
+  //       return tweet;
+  //     });
+      
+  //     setTrainingTweets(labeled);
+  //     setIsClassifying(false);
+      
+  //     toast({
+  //       title: "Auto-labeling complete",
+  //       description: `${unlabeled.length} tweets labeled automatically`,
+  //     });
+  //   }, 500);
+  // };
+
+  // const handleClassify = async () => {
+  //   if ((classificationMethod === "knn" || classificationMethod === "naiveBayes") && trainingTweets.length === 0) {
+  //     toast({
+  //       title: "No training data",
+  //       description: "Please upload training data first",
+  //       variant: "destructive"
+  //     });
+  //     return;
+  //   }
+
+  //   if (testTweets.length === 0) {
+  //     toast({
+  //       title: "No test data",
+  //       description: "Please upload test data first",
+  //       variant: "destructive"
+  //     });
+  //     return;
+  //   }
+
+  //   setIsClassifying(true);
+    
+  //   setTimeout(() => {
+  //     const classified = testTweets.map(tweet => {
+  //       let predictedLabel: string;
+        
+  //       if (classificationMethod === "knn") {
+  //         predictedLabel = knnClassify(tweet.cleaned || tweet.text, trainingTweets, knnParams);
+  //       } else if (classificationMethod === "naiveBayes") {
+  //         predictedLabel = naiveBayesClassify(tweet.cleaned || tweet.text, trainingTweets);
+  //       } else {
+  //         predictedLabel = dictionaryClassify(tweet.cleaned || tweet.text);
+  //       }
+        
+  //       return {
+  //         ...tweet,
+  //         predictedLabel
+  //       };
+  //     });
+      
+  //     setTestTweets(classified);
+  //     setIsClassifying(false);
+      
+  //     toast({
+  //       title: "Classification complete",
+  //       description: `${classified.length} tweets classified successfully`,
+  //     });
+  //   }, 1000);
+  // };
 
   const unlabeledCount = trainingTweets.filter(t => !t.label).length;
 
@@ -130,19 +230,22 @@ const KNNConfig = ({
             <Label htmlFor="method-select">Method</Label>
             <Select
               value={classificationMethod}
-              onValueChange={(value: "knn" | "dictionary") => setClassificationMethod(value)}
+              onValueChange={(value: "knn" | "dictionary" | "naiveBayes") => setClassificationMethod(value)}
             >
               <SelectTrigger id="method-select">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="knn">K-Nearest Neighbors (KNN)</SelectItem>
+                <SelectItem value="naiveBayes">Naive Bayes</SelectItem>
                 <SelectItem value="dictionary">Dictionary-based Sentiment</SelectItem>
               </SelectContent>
             </Select>
             <p className="text-xs text-muted-foreground">
               {classificationMethod === "knn" 
                 ? "Uses training data to classify based on nearest neighbors"
+                : classificationMethod === "naiveBayes"
+                ? "Uses probabilistic model with Laplace smoothing for classification"
                 : "Uses positive/negative word dictionaries for classification"}
             </p>
           </div>
@@ -275,14 +378,18 @@ const KNNConfig = ({
             <div className="flex justify-between text-sm">
               <span className="text-muted-foreground">Algorithm:</span>
               <span className="font-medium">
-                {classificationMethod === "knn" ? "K-Nearest Neighbors" : "Dictionary-based"}
+                {classificationMethod === "knn" 
+                  ? "K-Nearest Neighbors" 
+                  : classificationMethod === "naiveBayes"
+                  ? "Naive Bayes"
+                  : "Dictionary-based"}
               </span>
             </div>
           </div>
 
           <Button 
             onClick={handleClassify} 
-            disabled={isClassifying || (classificationMethod === "knn" && trainingTweets.length === 0) || testTweets.length === 0}
+            disabled={isClassifying || ((classificationMethod === "knn" || classificationMethod === "naiveBayes") && trainingTweets.length === 0) || testTweets.length === 0}
             className="w-full"
             size="lg"
           >

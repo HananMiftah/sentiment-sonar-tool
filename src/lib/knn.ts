@@ -92,7 +92,7 @@ export function knnClassify(
   const distances = trainingData
     .map(tweet => ({
       distance: distanceFn(tweetText, tweet.cleaned || tweet.text),
-      label: tweet.label!
+      label: tweet.label!.toLowerCase().trim()
     }))
     .sort((a, b) => a.distance - b.distance)
     .slice(0, params.k);

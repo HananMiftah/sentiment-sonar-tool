@@ -31,7 +31,11 @@ const ResultsDisplay = ({ testTweets, isClassifying }: ResultsDisplayProps) => {
 
     annotatedTweets.forEach(tweet => {
       if (tweet.label && tweet.predictedLabel) {
-        matrix[tweet.label][tweet.predictedLabel]++;
+        const actualLabel = tweet.label.toLowerCase().trim();
+        const predictedLabel = tweet.predictedLabel.toLowerCase().trim();
+        if (matrix[actualLabel] && matrix[actualLabel][predictedLabel] !== undefined) {
+          matrix[actualLabel][predictedLabel]++;
+        }
       }
     });
 
@@ -142,7 +146,7 @@ const ResultsDisplay = ({ testTweets, isClassifying }: ResultsDisplayProps) => {
                     <tr key={actual}>
                       <td className="border p-3 font-medium capitalize bg-muted">{actual}</td>
                       {(["positive", "negative", "neutral"] as const).map(predicted => {
-                        const value = matrix[actual][predicted];
+                        const value = matrix[actual]?.[predicted] || 0;
                         const isCorrect = actual === predicted;
                         return (
                           <td

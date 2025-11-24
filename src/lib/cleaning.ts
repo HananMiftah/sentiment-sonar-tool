@@ -21,3 +21,20 @@ export function cleanTweet(text: string): string {
   
   return clean;
 }
+
+
+export async function cleanTweetDjango(text: string): Promise<string> {
+  try {
+    const response = await  fetch("http://127.0.0.1:8000/api/sentiment/clean/", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    });
+
+    const data = await response.json();
+    return data.cleaned || text;
+  } catch (e) {
+    console.error("Cleaning failed, using original text", e);
+    return text;
+  }
+}

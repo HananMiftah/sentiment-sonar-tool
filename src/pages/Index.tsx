@@ -31,7 +31,7 @@ const Index = () => {
     distanceType: "default"
   });
   const [isClassifying, setIsClassifying] = useState(false);
-  const [classificationMethod, setClassificationMethod] = useState<"knn" | "dictionary">("knn");
+  const [classificationMethod, setClassificationMethod] = useState<"knn" | "dictionary" | "naiveBayes">("knn");
 
   return (
     <div className="min-h-screen bg-background">

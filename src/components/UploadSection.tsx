@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Upload, CheckCircle2, Database, TestTube, Shuffle } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { Tweet } from "@/pages/Index";
-import { cleanTweet } from "@/lib/cleaning";
+import { cleanTweet, cleanTweetDjango } from "@/lib/cleaning";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Slider } from "@/components/ui/slider";
 import { Label } from "@/components/ui/label";
@@ -134,147 +134,224 @@ const UploadSection = ({ trainingTweets, setTrainingTweets, testTweets, setTestT
     return { tweetCol, labelCol };
   };
 
-  const handleTrainingUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  // in your UploadSection: replace handleTrainingUpload to send file to backend
+const uploadToBackend = async (endpoint: string, file: File, extra: Record<string,any> = {}) => {
+  const form = new FormData();
+  form.append("file", file);
+  Object.entries(extra).forEach(([k,v]) => form.append(k, String(v)));
 
+  const res = await fetch("http://127.0.0.1:8000/api/sentiment/" + endpoint, {
+    method: "POST",
+    body: form,
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(()=>({detail: "upload failed"}));
+    throw new Error(err.detail || "Upload failed");
+  }
+  return res.json();
+};
+
+const handleTrainingUpload = async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  try {
+    const data = await uploadToBackend("upload/training/", file);
+    // you may set trainingTweets from response sample or re-parse on client if you prefer
+    console.log(data)
+    setTrainingTweets(data.tweets.map((t,i) => ({...t, id:i})));
     setTrainingFile(file);
-    const text = await file.text();
-    const lines = text.split("\n").filter(line => line.trim());
-    
-    // Detect delimiter
-    const delimiter = detectDelimiter(lines);
-    
-    // Detect columns
-    const { tweetCol, labelCol } = detectColumns(lines, delimiter);
-    
-    // Parse data (no header skip since we don't assume headers exist)
-    const tweets: Tweet[] = [];
-    for (let i = 0; i < lines.length; i++) {
-      const parts = parseCsvLine(lines[i], delimiter);
-      if (parts.length === 0) continue;
-      
-      const labelValue = parts[labelCol]?.trim();
-      const tweetText = parts[tweetCol]?.trim() || "";
-      
-      if (!tweetText) continue;
-      
-      const cleaned = cleanTweet(tweetText);
-      
-      tweets.push({
-        id: i,
-        text: tweetText,
-        cleaned,
-        label: labelValue === "0" ? "negative" : labelValue === "4" ? "positive" : "neutral"
-      });
-    }
+    toast({ title: "Training data loaded", description: `${data.count} tweets loaded` });
+  } catch (err) {
+    toast({ title: "Upload failed", description: String(err) });
+  }
+};
 
-    setTrainingTweets(tweets);
-    toast({
-      title: "Training data loaded",
-      description: `${tweets.length} tweets loaded successfully`,
-    });
-  };
-
-  const handleTestUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
+const handleTestUpload = async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  try {
+    const data = await uploadToBackend("upload/test/", file);
+    // you may set trainingTweets from response sample or re-parse on client if you prefer
+    console.log(data)
+    setTestTweets(data.tweets.map((t,i) => ({...t, id:i})));
     setTestFile(file);
-    const text = await file.text();
-    const lines = text.split("\n").filter(line => line.trim());
-    
-    // Detect delimiter
-    const delimiter = detectDelimiter(lines);
-    
-    // Detect columns
-    const { tweetCol, labelCol } = detectColumns(lines, delimiter);
-    
-    // Parse data
-    const tweets: Tweet[] = [];
-    for (let i = 0; i < lines.length; i++) {
-      const parts = parseCsvLine(lines[i], delimiter);
-      if (parts.length === 0) continue;
-      
-      const labelValue = parts[labelCol]?.trim();
-      const tweetText = parts[tweetCol]?.trim() || "";
-      
-      if (!tweetText) continue;
-      
-      const cleaned = cleanTweet(tweetText);
-      
-      // Parse label if it exists (for accuracy calculation)
-      let label: "positive" | "negative" | "neutral" | undefined = undefined;
-      if (labelValue === "0") label = "negative";
-      else if (labelValue === "4") label = "positive";
-      else if (labelValue && labelValue !== "target" && labelValue !== "label") label = "neutral";
-      
-      tweets.push({
-        id: i,
-        text: tweetText,
-        cleaned,
-        label
-      });
-    }
+    toast({ title: "Test data loaded", description: `${data.count} tweets loaded` });
+  } catch (err) {
+    toast({ title: "Upload failed", description: String(err) });
+  }
+};
 
-    setTestTweets(tweets);
-    toast({
-      title: "Test data loaded",
-      description: `${tweets.length} tweets loaded successfully`,
-    });
-  };
-
-  const handleSingleDatasetUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
+const handleSingleDatasetUpload = async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  try {
+    const data = await uploadToBackend("upload/single-split/", file, { test_percent: testSplitPercentage[0] });
+    // set training/test using samples from backend (for full sets you'd fetch or return all)
+    setTrainingTweets(data.training_sample.map((t,i)=>({...t,id:i})));
+    setTestTweets(data.test_sample.map((t,i)=>({...t,id:i})));
     setSingleFile(file);
-    const text = await file.text();
-    const lines = text.split("\n").filter(line => line.trim());
-    
-    // Detect delimiter
-    const delimiter = detectDelimiter(lines);
-    
-    // Detect columns
-    const { tweetCol, labelCol } = detectColumns(lines, delimiter);
-    
-    // Parse all tweets
-    const allTweets: Tweet[] = [];
-    for (let i = 0; i < lines.length; i++) {
-      const parts = parseCsvLine(lines[i], delimiter);
-      if (parts.length === 0) continue;
-      
-      const labelValue = parts[labelCol]?.trim();
-      const tweetText = parts[tweetCol]?.trim() || "";
-      
-      if (!tweetText) continue;
-      
-      const cleaned = cleanTweet(tweetText);
-      
-      allTweets.push({
-        id: i,
-        text: tweetText,
-        cleaned,
-        label: labelValue === "0" ? "negative" : labelValue === "4" ? "positive" : "neutral"
-      });
-    }
+    toast({ title: "Dataset split", description: `Train ${data.training_count}, Test ${data.test_count}` });
+  } catch (err) {
+    toast({ title: "Upload failed", description: String(err) });
+  }
+};
 
-    // Shuffle the array randomly
-    const shuffled = [...allTweets].sort(() => Math.random() - 0.5);
-    
-    // Split based on percentage
-    const testSize = Math.floor(shuffled.length * (testSplitPercentage[0] / 100));
-    const testSet = shuffled.slice(0, testSize);
-    const trainingSet = shuffled.slice(testSize);
+  // const handleTrainingUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  //   const file = e.target.files?.[0];
+  //   if (!file) return;
 
-    setTestTweets(testSet);
-    setTrainingTweets(trainingSet);
+  //   setTrainingFile(file);
+  //   const text = await file.text();
+  //   const lines = text.split("\n").filter(line => line.trim());
     
-    toast({
-      title: "Dataset split successfully",
-      description: `Training: ${trainingSet.length} tweets, Test: ${testSet.length} tweets`,
-    });
-  };
+  //   // Detect delimiter
+  //   const delimiter = detectDelimiter(lines);
+    
+  //   // Detect columns
+  //   const { tweetCol, labelCol } = detectColumns(lines, delimiter);
+    
+  //   // Parse data (no header skip since we don't assume headers exist)
+  //   const tweets: Tweet[] = [];
+  //   for (let i = 0; i < lines.length; i++) {
+  //     const parts = parseCsvLine(lines[i], delimiter);
+  //     if (parts.length === 0) continue;
+      
+  //     const labelValue = parts[labelCol]?.trim().toLowerCase();
+  //     const tweetText = parts[tweetCol]?.trim() || "";
+      
+  //     if (!tweetText) continue;
+      
+  //     const cleaned = await cleanTweetDjango(tweetText);
+      
+  //     // Normalize label to lowercase and handle different formats
+  //     let label: "positive" | "negative" | "neutral" = "neutral";
+  //     if (labelValue === "0" || labelValue === "negative") label = "negative";
+  //     else if (labelValue === "4" || labelValue === "positive") label = "positive";
+  //     else if (labelValue === "2" || labelValue === "neutral") label = "neutral";
+      
+  //     tweets.push({
+  //       id: i,
+  //       text: tweetText,
+  //       cleaned,
+  //       label
+  //     });
+  //   }
+
+  //   setTrainingTweets(tweets);
+  //   toast({
+  //     title: "Training data loaded",
+  //     description: `${tweets.length} tweets loaded successfully`,
+  //   });
+  // };
+
+  // const handleTestUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  //   const file = e.target.files?.[0];
+  //   if (!file) return;
+
+  //   setTestFile(file);
+  //   const text = await file.text();
+  //   const lines = text.split("\n").filter(line => line.trim());
+    
+  //   // Detect delimiter
+  //   const delimiter = detectDelimiter(lines);
+    
+  //   // Detect columns
+  //   const { tweetCol, labelCol } = detectColumns(lines, delimiter);
+    
+  //   // Parse data
+  //   const tweets: Tweet[] = [];
+  //   for (let i = 0; i < lines.length; i++) {
+  //     const parts = parseCsvLine(lines[i], delimiter);
+  //     if (parts.length === 0) continue;
+      
+  //     const labelValue = parts[labelCol]?.trim().toLowerCase();
+  //     const tweetText = parts[tweetCol]?.trim() || "";
+      
+  //     if (!tweetText) continue;
+      
+  //     const cleaned = cleanTweet(tweetText);
+      
+  //     // Parse label if it exists (for accuracy calculation)
+  //     let label: "positive" | "negative" | "neutral" | undefined = undefined;
+  //     if (labelValue && labelValue !== "target" && labelValue !== "label") {
+  //       if (labelValue === "0" || labelValue === "negative") label = "negative";
+  //       else if (labelValue === "4" || labelValue === "positive") label = "positive";
+  //       else if (labelValue === "2" || labelValue === "neutral") label = "neutral";
+  //     }
+      
+  //     tweets.push({
+  //       id: i,
+  //       text: tweetText,
+  //       cleaned,
+  //       label
+  //     });
+  //   }
+
+  //   setTestTweets(tweets);
+  //   toast({
+  //     title: "Test data loaded",
+  //     description: `${tweets.length} tweets loaded successfully`,
+  //   });
+  // };
+
+  // const handleSingleDatasetUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  //   const file = e.target.files?.[0];
+  //   if (!file) return;
+
+  //   setSingleFile(file);
+  //   const text = await file.text();
+  //   const lines = text.split("\n").filter(line => line.trim());
+    
+  //   // Detect delimiter
+  //   const delimiter = detectDelimiter(lines);
+    
+  //   // Detect columns
+  //   const { tweetCol, labelCol } = detectColumns(lines, delimiter);
+    
+  //   // Parse all tweets
+  //   const allTweets: Tweet[] = [];
+  //   for (let i = 0; i < lines.length; i++) {
+  //     const parts = parseCsvLine(lines[i], delimiter);
+  //     if (parts.length === 0) continue;
+      
+  //     const labelValue = parts[labelCol]?.trim().toLowerCase();
+  //     const tweetText = parts[tweetCol]?.trim() || "";
+      
+  //     if (!tweetText) continue;
+      
+  //     const cleaned = cleanTweet(tweetText);
+      
+  //     // Normalize label to lowercase and handle different formats
+  //     let label: "positive" | "negative" | "neutral" = "neutral";
+  //     if (labelValue === "0" || labelValue === "negative") label = "negative";
+  //     else if (labelValue === "4" || labelValue === "positive") label = "positive";
+  //     else if (labelValue === "2" || labelValue === "neutral") label = "neutral";
+      
+  //     allTweets.push({
+  //       id: i,
+  //       text: tweetText,
+  //       cleaned,
+  //       label
+  //     });
+  //   }
+
+  //   // Shuffle the array randomly
+  //   const shuffled = [...allTweets].sort(() => Math.random() - 0.5);
+    
+  //   // Split based on percentage
+  //   const testSize = Math.floor(shuffled.length * (testSplitPercentage[0] / 100));
+  //   const testSet = shuffled.slice(0, testSize);
+  //   const trainingSet = shuffled.slice(testSize);
+
+  //   setTestTweets(testSet);
+  //   setTrainingTweets(trainingSet);
+    
+  //   toast({
+  //     title: "Dataset split successfully",
+  //     description: `Training: ${trainingSet.length} tweets, Test: ${testSet.length} tweets`,
+  //   });
+  // };
 
   return (
     <Tabs defaultValue="separate" className="w-full">
@@ -430,3 +507,5 @@ const UploadSection = ({ trainingTweets, setTrainingTweets, testTweets, setTestT
 };
 
 export default UploadSection;
+
+
